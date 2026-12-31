@@ -1,0 +1,19 @@
+# Firebase
+.firebase/
+.firebaserc
+*-debug.log
+
+# Segredos e ambiente
+.env
+.env.*
+*service-account*.json
+
+# Python
+__pycache__/
+
+# Sistema e editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.claude/
