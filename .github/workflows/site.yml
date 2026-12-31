@@ -14,8 +14,10 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+      - name: Conferir a formatação
+        run: npx --yes prettier@3.10.3 --check index.html css js tests
       - name: Rodar os testes no Chrome
-        run: python3 tests/rodar.py
+        run: python3 tests/run.py
 
   publicar:
     needs: testes

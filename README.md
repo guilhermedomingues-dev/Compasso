@@ -48,7 +48,7 @@ Para rodar no computador, requer apenas Python 3 e um navegador atual. Não há 
 ```bash
 git clone https://github.com/guilhermedomingues-dev/Compasso.git
 cd Compasso
-python3 tests/servidor.py
+python3 tests/serve.py
 ```
 
 Abra http://localhost:8000/?demo.
@@ -68,7 +68,7 @@ Abra http://localhost:8000/?demo.
 
 | Camada | Escolha | Motivo |
 |---|---|---|
-| Interface | HTML, CSS e JavaScript puros, em módulos ES | Carregamento leve: cerca de 115 KB de código, sem minificação |
+| Interface | HTML, CSS e JavaScript puros, em módulos ES | Carregamento leve: cerca de 139 KB de código, sem minificação |
 | Gráficos | SVG próprio | Evita uma biblioteca inteira para poucos tipos de gráfico |
 | Dados e login | Firebase Auth e Cloud Firestore | Sincroniza entre aparelhos e funciona offline |
 | Testes | Navegador real, sem dependências | Roda igual no computador e no GitHub Actions |
@@ -79,14 +79,22 @@ Abra http://localhost:8000/?demo.
 index.html
 css/
   theme.css          variáveis de cor, tipografia e cantos
-  app.css            componentes
+  base.css           elementos básicos, navegação e página
+  components.css     botões, campos, tabelas, janelas e gráficos
+  screens.css        partes específicas de cada tela
+  responsive.css     adaptações para tablet e celular
 js/
-  app.js             rotas e estado de login
-  store.js           acesso aos dados (Firebase ou demonstração)
+  app.js             ponto de entrada: escolhe e desenha a tela
+  router.js          navegação entre as telas
+  store.js           estado e acesso aos dados
+  firebase.js        login e banco no Firebase
+  demo.js            dados fictícios da demonstração
   timer.js           lógica do cronômetro
   stats.js           cálculos das estatísticas
   streak.js          regras da sequência de estudos
   charts.js          gráficos em SVG
+  ui.js              trechos de interface compartilhados
+  format.js          formatação de tempos, números e datas
   views/             uma tela por arquivo
 tests/               testes, executor e servidor local
 firestore.rules      regras de acesso ao banco
@@ -106,10 +114,12 @@ Cada sessão é um único documento. As estatísticas são calculadas no navegad
 ## Testes
 
 ```bash
-python3 tests/rodar.py
+python3 tests/run.py
 ```
 
 Executa os testes de cronômetro, estatísticas e sequência no Chrome ou Chromium. Para vê-los no navegador, rode o servidor local e abra http://localhost:8000/tests/.
+
+O código segue o [Prettier](https://prettier.io), com a configuração em `.prettierrc.json`. O GitHub Actions confere a formatação e os testes a cada envio.
 
 ## Configurar e publicar
 
@@ -168,7 +178,7 @@ Requer Java 25 ou mais recente. Com o servidor local rodando, abra http://localh
 
 - **% de acerto:** total de acertos ÷ total de questões.
 - **Média por sessão:** média das porcentagens de cada sessão.
-- **Cores:** verde a partir de 85% e vermelho abaixo disso (`GOOD_PCT`, em `js/util.js`).
+- **Cores:** verde a partir de 85% e vermelho abaixo disso (`GOOD_PCT`, em `js/ui.js`).
 - **Tempo:** pausas não contam. A questão em andamento ao encerrar só entra se for marcada.
 - **Só no final:** o tempo é contado por matéria ativa. Se uma matéria com questões não chegou a ser ativada, o tempo da sessão é dividido na proporção das questões.
 - Sessões sem a indicação de quais questões foram erradas ficam fora dos gráficos que dependem disso.
@@ -188,6 +198,6 @@ Requer Java 25 ou mais recente. Com o servidor local rodando, abra http://localh
 
 ## Licença
 
-Distribuído sob a [licença MIT](LICENSE). Desenvolvido por [Guilherme Domingues](https://github.com/guilhermedomingues-dev).
+Distribuído sob a [licença MIT](LICENSE). Desenvolvido por [Guilherme Domingues](https://github.com/guilhermedomingues-dev), com o código escrito com auxílio de inteligência artificial.
 
 A fonte [Inter](https://rsms.me/inter/) e os ícones [Lucide](https://lucide.dev) têm licenças próprias, em [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

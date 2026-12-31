@@ -3,61 +3,98 @@
 //
 // Metas: [{ from: 'AAAA-MM-DD', minutes: [dom, seg, ter, qua, qui, sex, sáb] }], 0 = dia de folga.
 // Mudar a meta cria um novo registro, para não alterar o resultado dos dias passados.
+import { MINUTE, dayKey, noonOf, weekdayIndex } from './dates.js';
 
-const MIN = 60 * 1000;
-/** Tempo mínimo em dia de folga para ganhar um congelamento (ou a menor meta, se for menor). */
-export const EXTRA_MIN = 30;
+/** Minutos em dia de folga para ganhar um congelamento (ou a menor meta, se for menor). */
+const EXTRA_MINUTES = 30;
 
-export function dayKey(ts) {
-  const d = new Date(ts), p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
+const hasStudyDays = (minutes) => minutes.some((m) => m > 0);
 
-const noon = (key) => { const [y, m, d] = key.split('-').map(Number); return new Date(y, m - 1, d, 12); };
+export const extraMinutes = (minutes) => Math.min(EXTRA_MINUTES, ...minutes.filter((m) => m > 0));
 
 /** Antes da primeira meta vale a primeira, para o histórico já contar a favor. */
-const goalOn = (goals, key) => goals.findLast((g) => g.from <= key) ?? goals[0];
-const extraMs = (g) => Math.min(EXTRA_MIN, ...g.minutes.filter((m) => m > 0)) * MIN;
+const minutesOn = (goals, key) => (goals.findLast((g) => g.from <= key) ?? goals[0]).minutes;
 
 export function setGoal(goals, minutes, now = Date.now()) {
   const from = dayKey(now);
   return [...goals.filter((g) => g.from !== from), { from, minutes }];
 }
 
+/** A sessão conta para o dia em que começou, mesmo que passe da meia-noite. */
+function studiedByDay(sessions) {
+  const studied = new Map();
+  for (const { startedAt, activeMs } of sessions) {
+    const key = dayKey(startedAt);
+    studied.set(key, (studied.get(key) ?? 0) + activeMs);
+  }
+  return studied;
+}
+
 /**
  * Situação dos dias: met (meta cumprida), extra (estudou na folga, +1 congelamento),
  * frozen (faltou, mas usou um congelamento), missed, rest, pending (hoje, em aberto), future, none.
- * A sessão conta para o dia em que começou, mesmo que passe da meia-noite.
  */
 export function compute(sessions, goals, now = Date.now()) {
   const today = dayKey(now);
-  if (!goals.length || !goalOn(goals, today).minutes.some((m) => m > 0)) return null;
-  const done = new Map();
-  for (const s of sessions) { const k = dayKey(s.startedAt); done.set(k, (done.get(k) ?? 0) + s.activeMs); }
+  if (!goals.length || !hasStudyDays(minutesOn(goals, today))) return null;
 
-  let current = 0, best = 0, credits = 0;
+  const studied = studiedByDay(sessions);
+  const firstGoal = goals[0].from;
+  const [firstDay] = [firstGoal, today, ...studied.keys()].sort();
   const days = new Map();
-  const start = [goals[0].from, today, ...done.keys()].sort()[0];
-  for (const d = noon(start); dayKey(d) <= today; d.setDate(d.getDate() + 1)) {
-    const key = dayKey(d), g = goalOn(goals, key), ms = done.get(key) ?? 0, target = g.minutes[d.getDay()] * MIN;
+  let current = 0;
+  let best = 0;
+  let credits = 0;
+
+  for (const date = noonOf(firstDay); dayKey(date) <= today; date.setDate(date.getDate() + 1)) {
+    const key = dayKey(date);
+    const minutes = minutesOn(goals, key);
+    const ms = studied.get(key) ?? 0;
+    const target = minutes[date.getDay()] * MINUTE;
+    const extra = extraMinutes(minutes) * MINUTE;
     let status;
-    if (!g.minutes.some((m) => m > 0)) status = 'none'; // sequência desligada: não conta nem zera
-    else if (!target) {
-      status = ms >= extraMs(g) ? 'extra' : 'rest';
+
+    if (!hasStudyDays(minutes)) {
+      status = 'none'; // sequência desligada: não conta nem zera
+    } else if (!target) {
+      status = ms >= extra ? 'extra' : 'rest';
       if (status === 'extra') credits++;
-    } else if (ms >= target) { status = 'met'; best = Math.max(best, ++current); }
-    else if (key === today) status = 'pending';
-    else if (current && credits) { status = 'frozen'; credits--; }
-    else { status = key < goals[0].from ? 'none' : 'missed'; current = 0; }
-    days.set(key, { key, status, ms, target, extra: extraMs(g) });
+    } else if (ms >= target) {
+      status = 'met';
+      current++;
+      best = Math.max(best, current);
+    } else if (key === today) {
+      status = 'pending';
+    } else if (current && credits) {
+      status = 'frozen';
+      credits--;
+    } else {
+      status = key < firstGoal ? 'none' : 'missed';
+      current = 0;
+    }
+    days.set(key, { key, status, ms, target, extra });
   }
 
-  const week = [], d = noon(today);
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); // segunda-feira
-  for (let i = 0; i < 7; i++, d.setDate(d.getDate() + 1)) {
-    const key = dayKey(d), target = goalOn(goals, key).minutes[d.getDay()] * MIN;
-    week.push(days.get(key) ?? { key, status: key < today ? 'none' : target ? 'future' : 'rest', ms: 0, target });
-  }
-  const frozen = [...days.values()].filter((x) => x.key < today && x.target).at(-1)?.status === 'frozen';
-  return { current, best, credits, week, today: days.get(today), frozen };
+  const lastStudyDay = [...days.values()].findLast((day) => day.key < today && day.target);
+  return {
+    current,
+    best,
+    credits,
+    today: days.get(today),
+    week: weekOf(today, days, goals),
+    frozen: lastStudyDay?.status === 'frozen',
+  };
+}
+
+function weekOf(today, days, goals) {
+  const date = noonOf(today);
+  date.setDate(date.getDate() - weekdayIndex(date));
+  return Array.from({ length: 7 }, () => {
+    const key = dayKey(date);
+    const target = minutesOn(goals, key)[date.getDay()] * MINUTE;
+    date.setDate(date.getDate() + 1);
+    if (days.has(key)) return days.get(key);
+    if (key < today) return { key, status: 'none', ms: 0, target };
+    return { key, status: target ? 'future' : 'rest', ms: 0, target };
+  });
 }

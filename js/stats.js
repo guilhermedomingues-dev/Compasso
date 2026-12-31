@@ -1,26 +1,31 @@
-// Cálculos puros sobre as sessões salvas.
-// Sessão: { id, startedAt, endedAt, activeMs, questions: [{ s, ms, at, ok }], totals: { [s]: { n, correct, ms } } }
-// Informada só no final: `questions` vazio e `spent: { [s]: ms }`.
+// Cálculos puros sobre as sessões salvas:
+// { id, startedAt, endedAt, activeMs, questions: [{ s, ms, at, ok }], totals: { [s]: { n, correct, ms } } }
+// `s` é a matéria; `at`, o tempo ativo ao concluir; `ok` é null se só o total de acertos é conhecido.
+// Sessões informadas só no final têm `questions` vazio e `spent: { [s]: ms }`.
+import { MINUTE, dayKey, startOfWeek, weekdayIndex } from './dates.js';
 
+/** Com menos questões que isso, a porcentagem diz pouco. */
 export const SMALL_SAMPLE = 10;
-const MIN = 60 * 1000;
 
-/** Totais por matéria. `correctBy` traz os acertos digitados quando não há marcação individual. */
-export function totalsOf(questions, correctBy) {
-  const t = {};
-  for (const q of questions) {
-    const x = (t[q.s] ??= { n: 0, correct: 0, ms: 0 });
-    x.n++; x.ms += q.ms;
-    if (q.ok) x.correct++;
-  }
-  if (correctBy) for (const s in t) t[s].correct = correctBy[s] ?? 0;
-  return t;
-}
+export const sum = (values) => values.reduce((total, value) => total + value, 0);
+const ratio = (part, whole) => (whole ? part / whole : null);
 
 /** Aplica o gabarito: `wrong` (Set de índices) OU `correctBy` ({ matéria: acertos }). */
 export function grade(questions, { wrong, correctBy }) {
-  const qs = questions.map((q, i) => ({ s: q.s, ms: q.ms, at: q.at, ok: correctBy ? null : !wrong.has(i) }));
-  return { questions: qs, totals: totalsOf(qs, correctBy) };
+  const graded = questions.map(({ s, ms, at }, i) => ({
+    s,
+    ms,
+    at,
+    ok: correctBy ? null : !wrong.has(i),
+  }));
+  const totals = {};
+  for (const { s, ms, ok } of graded) {
+    totals[s] ??= { n: 0, correct: correctBy?.[s] ?? 0, ms: 0 };
+    totals[s].n++;
+    totals[s].ms += ms;
+    if (ok) totals[s].correct++;
+  }
+  return { questions: graded, totals };
 }
 
 /**
@@ -29,137 +34,166 @@ export function grade(questions, { wrong, correctBy }) {
  * o tempo total é dividido na proporção das questões.
  */
 export function totalsFromCounts(counts, spent) {
-  const used = Object.entries(counts).filter(([, c]) => c.n);
+  const used = Object.entries(counts).filter(([, { n }]) => n);
   const measured = used.every(([s]) => spent[s] > 0);
-  const time = Object.values(spent).reduce((a, b) => a + b, 0), n = used.reduce((a, [, c]) => a + c.n, 0);
-  return Object.fromEntries(used.map(([s, c]) => [s, { ...c, ms: measured ? spent[s] : Math.round((time * c.n) / n) }]));
+  const time = sum(Object.values(spent));
+  const questions = sum(used.map(([, { n }]) => n));
+  return Object.fromEntries(
+    used.map(([s, { n, correct }]) => [
+      s,
+      { n, correct, ms: measured ? spent[s] : Math.round((time * n) / questions) },
+    ]),
+  );
 }
 
-/** Recorta por matéria e período. `at` e `pos` seguem relativos à sessão inteira. */
-export function filter(sessions, { subject = null, since = 0 } = {}) {
-  const out = [];
-  for (const x of sessions) {
-    if (x.startedAt < since) continue;
-    const questions = x.questions.map((q, i) => ({ ...q, pos: i + 1 })).filter((q) => !subject || q.s === subject);
-    const totals = subject ? (x.totals[subject] ? { [subject]: x.totals[subject] } : {}) : x.totals;
-    if (Object.keys(totals).length) out.push({ ...x, questions, totals });
-  }
-  return out.sort((a, b) => a.startedAt - b.startedAt);
+/** Recorta por matéria e período, em ordem de data. `pos` é a posição na sessão inteira. */
+export function filter(sessions, { subject = '', since = 0 } = {}) {
+  return sessions
+    .filter((x) => x.startedAt >= since && (!subject || x.totals[subject]))
+    .map((x) => ({
+      ...x,
+      questions: x.questions
+        .map((q, i) => ({ ...q, pos: i + 1 }))
+        .filter((q) => !subject || q.s === subject),
+      totals: subject ? { [subject]: x.totals[subject] } : x.totals,
+    }))
+    .sort((a, b) => a.startedAt - b.startedAt);
 }
 
-export function sessionTotal(session) {
-  const t = { n: 0, correct: 0, ms: 0 };
-  for (const x of Object.values(session.totals)) { t.n += x.n; t.correct += x.correct; t.ms += x.ms; }
-  return { ...t, rate: t.n ? t.correct / t.n : null };
+/** Soma de vários { n, correct, ms }. */
+function addTotals(parts) {
+  const n = sum(parts.map((p) => p.n));
+  const correct = sum(parts.map((p) => p.correct));
+  const ms = sum(parts.map((p) => p.ms));
+  return { n, correct, ms, rate: ratio(correct, n), msPer: ratio(ms, n) };
 }
 
-const summarize = (parts) => {
-  const t = { n: 0, correct: 0, ms: 0 }, rates = [];
-  for (const p of parts) { t.n += p.n; t.correct += p.correct; t.ms += p.ms; if (p.n) rates.push(p.correct / p.n); }
+export const sessionTotal = (session) => addTotals(Object.values(session.totals));
+
+/** `rate` é o acerto sobre todas as questões; `avgRate`, a média das porcentagens das sessões. */
+function summarize(totals) {
+  const rates = totals.filter((t) => t.n).map((t) => t.correct / t.n);
   return {
-    ...t, sessions: rates.length,
-    rate: t.n ? t.correct / t.n : null,                                         // % de acerto
-    avgRate: rates.length ? rates.reduce((a, b) => a + b, 0) / rates.length : null, // média por sessão
-    msPer: t.n ? t.ms / t.n : null,
+    ...addTotals(totals),
+    sessions: rates.length,
+    avgRate: ratio(sum(rates), rates.length),
   };
-};
+}
 
 export const overview = (sessions) => summarize(sessions.map(sessionTotal));
 
 export function bySubject(sessions) {
-  const parts = {}, last = {};
-  for (const x of sessions) for (const [s, t] of Object.entries(x.totals)) {
-    (parts[s] ??= []).push(t);
-    last[s] = Math.max(last[s] ?? 0, x.startedAt);
-  }
-  return Object.fromEntries(Object.entries(parts).map(([s, p]) => [s, { ...summarize(p), last: last[s] }]));
+  const ids = new Set(sessions.flatMap((x) => Object.keys(x.totals)));
+  return Object.fromEntries(
+    [...ids].map((id) => {
+      const studied = sessions.filter((x) => x.totals[id]);
+      const last = Math.max(...studied.map((x) => x.startedAt));
+      return [id, { ...summarize(studied.map((x) => x.totals[id])), last }];
+    }),
+  );
 }
 
+/** Distribui as questões em faixas; as que passam da última ficam nela. */
 function group(sessions, labels, indexOf) {
   const rows = labels.map((label) => ({ label, n: 0, ms: 0, graded: 0, correct: 0 }));
-  for (const x of sessions) for (const q of x.questions) {
-    const r = rows[Math.min(indexOf(q, x), rows.length - 1)];
-    r.n++; r.ms += q.ms;
-    if (q.ok != null) { r.graded++; if (q.ok) r.correct++; }
+  for (const session of sessions) {
+    for (const question of session.questions) {
+      const row = rows[Math.min(indexOf(question, session), rows.length - 1)];
+      row.n++;
+      row.ms += question.ms;
+      if (question.ok != null) row.graded++;
+      if (question.ok) row.correct++;
+    }
   }
-  return rows.map((r) => ({
-    ...r, rate: r.graded ? r.correct / r.graded : null, msPer: r.n ? r.ms / r.n : null,
+  return rows.map((row) => ({
+    ...row,
+    rate: ratio(row.correct, row.graded),
+    msPer: ratio(row.ms, row.n),
   }));
 }
 
-const trimEnd = (rows) => { let i = rows.length; while (i && !rows[i - 1].n) i--; return rows.slice(0, i); };
+const trimEnd = (rows) => rows.slice(0, rows.findLastIndex((row) => row.n) + 1);
 
 /** Faixas de 15 min de tempo ativo desde o início da sessão. */
 export function byElapsed(sessions) {
-  const labels = [0, 15, 30, 45, 60, 75, 90].map((m) => `${m}–${m + 15}`).concat('105+');
-  return trimEnd(group(sessions, labels, (q) => Math.floor(Math.max(0, q.at - 1) / (15 * MIN))));
+  const labels = ['0–15', '15–30', '30–45', '45–60', '60–75', '75–90', '90–105', '105+'];
+  // Uma questão concluída no minuto 15 exato ainda pertence à primeira faixa.
+  const indexOf = (q) => Math.floor(Math.max(0, q.at - 1) / (15 * MINUTE));
+  return trimEnd(group(sessions, labels, indexOf));
 }
 
 /** Faixas de 10 questões, pela posição na sessão. */
 export function byPosition(sessions) {
-  const labels = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => `${i * 10 + 1}–${i * 10 + 10}`).concat('81+');
+  const labels = ['1–10', '11–20', '21–30', '31–40', '41–50', '51–60', '61–70', '71–80', '81+'];
   return trimEnd(group(sessions, labels, (q) => Math.floor((q.pos - 1) / 10)));
 }
 
 export function byDayPart(sessions) {
-  return group(sessions, ['Madrugada', 'Manhã', 'Tarde', 'Noite'],
-    (q, x) => Math.floor(new Date(x.startedAt + q.at).getHours() / 6));
+  const labels = ['Madrugada', 'Manhã', 'Tarde', 'Noite'];
+  const hourOf = (q, session) => new Date(session.startedAt + q.at).getHours();
+  return group(sessions, labels, (q, session) => Math.floor(hourOf(q, session) / 6));
 }
 
 export function rightVsWrong(sessions) {
-  const avg = (ok) => {
-    const l = sessions.flatMap((x) => x.questions).filter((q) => q.ok === ok);
-    return { n: l.length, msPer: l.length ? l.reduce((a, q) => a + q.ms, 0) / l.length : null };
+  const questions = sessions.flatMap((x) => x.questions);
+  const average = (ok) => {
+    const times = questions.filter((q) => q.ok === ok).map((q) => q.ms);
+    return { n: times.length, msPer: ratio(sum(times), times.length) };
   };
-  return { right: avg(true), wrong: avg(false) };
+  return { right: average(true), wrong: average(false) };
 }
 
 export const trend = (sessions) =>
-  sessions.map((x) => ({ id: x.id, at: x.startedAt, ...sessionTotal(x) })).filter((p) => p.n);
-
-export function weekStart(ts) {
-  const d = new Date(ts);
-  d.setHours(0, 0, 0, 0);
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); // segunda-feira
-  return d.getTime();
-}
+  sessions.map((x) => ({ at: x.startedAt, ...sessionTotal(x) })).filter((point) => point.n);
 
 /** Questões por semana, incluindo semanas vazias, até a semana atual. */
 export function weekly(sessions, now = Date.now(), max = 12) {
-  if (!sessions.length) return [];
-  const sum = new Map();
-  for (const x of sessions) {
-    const k = weekStart(x.startedAt), t = sessionTotal(x), r = sum.get(k) ?? { n: 0, ms: 0 };
-    sum.set(k, { n: r.n + t.n, ms: r.ms + t.ms });
+  const weeks = new Map();
+  for (const session of sessions) {
+    const at = startOfWeek(session.startedAt);
+    weeks.set(at, [...(weeks.get(at) ?? []), sessionTotal(session)]);
   }
-  const first = Math.min(...sum.keys()), out = [];
-  for (let d = new Date(weekStart(now)); d.getTime() >= first && out.length < max; d.setDate(d.getDate() - 7)) {
-    out.unshift({ at: d.getTime(), ...(sum.get(d.getTime()) ?? { n: 0, ms: 0 }) });
+  const first = Math.min(...weeks.keys());
+  const rows = [];
+  const date = new Date(startOfWeek(now));
+  while (date.getTime() >= first && rows.length < max) {
+    const at = date.getTime();
+    const { n, ms } = addTotals(weeks.get(at) ?? []);
+    rows.unshift({ at, n, ms });
+    date.setDate(date.getDate() - 7);
   }
-  return out;
+  return rows;
 }
 
-/** Tempo de estudo por dia nos últimos 12 meses, agrupado por mês. `level` vai de 0 a 4, relativo ao maior dia. */
+/** Tempo por dia nos últimos 12 meses. `level` vai de 0 a 4, relativo ao dia de mais estudo. */
 export function yearByDay(sessions, now = Date.now()) {
-  const key = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`, sum = new Map(), today = new Date(now);
-  for (const x of sessions) { const k = key(new Date(x.startedAt)); sum.set(k, (sum.get(k) ?? 0) + sessionTotal(x).ms); }
-  const months = [];
-  for (let i = 11; i >= 0; i--) {
-    const first = new Date(today.getFullYear(), today.getMonth() - i, 1), days = [];
-    for (const d = new Date(first); d.getMonth() === first.getMonth(); d.setDate(d.getDate() + 1)) {
-      days.push({ at: d.getTime(), ms: sum.get(key(d)) ?? 0, future: d > today });
-    }
-    months.push({ at: first.getTime(), offset: (first.getDay() + 6) % 7, days });
+  const studied = new Map();
+  for (const session of sessions) {
+    const key = dayKey(session.startedAt);
+    studied.set(key, (studied.get(key) ?? 0) + sessionTotal(session).ms);
   }
-  const all = months.flatMap((m) => m.days), top = Math.max(1, ...all.map((d) => d.ms));
-  for (const d of all) d.level = Math.ceil((d.ms / top) * 4);
-  return { months, active: all.filter((d) => d.ms).length };
+
+  const today = new Date(now);
+  const months = Array.from({ length: 12 }, (_, i) => {
+    const first = new Date(today.getFullYear(), today.getMonth() - 11 + i, 1);
+    const days = [];
+    for (const d = new Date(first); d.getMonth() === first.getMonth(); d.setDate(d.getDate() + 1)) {
+      days.push({ at: d.getTime(), ms: studied.get(dayKey(d)) ?? 0, future: d > today });
+    }
+    return { at: first.getTime(), offset: weekdayIndex(first), days };
+  });
+
+  const days = months.flatMap((month) => month.days);
+  const longest = Math.max(1, ...days.map((day) => day.ms));
+  for (const day of days) day.level = Math.ceil((day.ms / longest) * 4);
+  return { months, active: days.filter((day) => day.ms).length };
 }
 
 /** Compara a primeira faixa com a última que tenha amostra suficiente. */
 export function fatigue(rows) {
-  const ok = rows.filter((r) => r.graded >= SMALL_SAMPLE);
-  if (ok.length < 2 || ok[0] !== rows[0]) return null;
-  const from = ok[0], to = ok[ok.length - 1];
+  const reliable = rows.filter((row) => row.graded >= SMALL_SAMPLE);
+  if (reliable.length < 2 || reliable[0] !== rows[0]) return null;
+  const from = reliable[0];
+  const to = reliable.at(-1);
   return { from, to, delta: to.rate - from.rate };
 }

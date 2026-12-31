@@ -1,115 +1,194 @@
-import { go } from '../app.js';
-import { active, subjectOf } from '../store.js';
+import { go } from '../router.js';
+import { activeSession, subjectOf } from '../store.js';
 import { Timer } from '../timer.js';
-import { sessionLine } from './streak.js';
-import { esc, clock, perQuestion, hours, confirmBox } from '../util.js';
+import { goalProgress } from './streak.js';
+import { clock, esc, hours, perQuestion } from '../format.js';
+import { confirmBox, dot } from '../ui.js';
 
-export default function session(el) {
-  const saved = active.load();
-  if (!saved) { go(''); return; }
-  const t = Timer.restore(saved);
-  t.state.finishing = false;
-  const save = () => active.save(t.state);
-  const { final } = t.state;
-  const subs = t.state.subjects.map(subjectOf);
+const REFRESH_MS = 250;
+const AUTOSAVE_MS = 2000;
 
-  el.className = 'session';
-  const opening = !t.questions.length && t.elapsed() < 1000 ? '<div class="opening"></div>' : '';
-  el.innerHTML = `${opening}
-    <div class="chips" ${subs.length < 2 ? 'aria-label="Matéria"' : ''}>${subs.map((s, i) =>
-      `<button class="chip" data-s="${esc(s.id)}" style="--c:${esc(s.color)}"><i class="dot"></i>${esc(s.name)} <span class="num" data-n></span>${subs.length > 1 && i < 9 ? `<kbd>${i + 1}</kbd>` : ''}</button>`).join('')}</div>
+const chip = (subject, shortcut) => `
+  <button class="chip" data-subject="${esc(subject.id)}">
+    ${dot(subject)}${esc(subject.name)} <span class="num" data-n></span>${shortcut ? `<kbd>${shortcut}</kbd>` : ''}
+  </button>`;
+
+const liveControls = `
+  <div class="live">
+    <div><b id="cur"></b><span class="muted small">questão atual</span></div>
+    <div><b id="count"></b><span class="muted small">questões feitas</span></div>
+    <div><b id="avg"></b><span class="muted small">média por questão</span></div>
+  </div>
+  <button class="btn primary done" id="done">Concluí a questão<kbd>Espaço</kbd></button>`;
+
+const finalHint = (hasMany) => `
+  <p class="muted hint">
+    Ao encerrar, você informa quantas questões fez e quantas errou.
+    ${hasMany ? '<br>Ao mudar de matéria, troque aqui também para separar o tempo.' : ''}
+  </p>`;
+
+export default function session(root) {
+  const saved = activeSession.load();
+  if (!saved) {
+    go('');
+    return;
+  }
+  const timer = Timer.restore(saved);
+  timer.state.finishing = false;
+  const { final } = timer.state;
+  const subjects = timer.state.subjects.map(subjectOf);
+  const hasMany = subjects.length > 1;
+  const goalStatus = goalProgress(timer.state.startedAt);
+  const isNew = !timer.questions.length && timer.elapsed() < 1000;
+  let asking = false; // há uma janela aberta perguntando sobre a suspensão
+
+  root.className = 'session';
+  root.innerHTML = `
+    ${isNew ? '<div class="opening"></div>' : ''}
+    <div class="chips">
+      ${subjects.map((s, i) => chip(s, hasMany && i < 9 ? i + 1 : '')).join('')}
+    </div>
     <div class="clock" id="clock" role="timer"></div>
     <p class="muted" id="status"></p>
     <p class="goal" id="goal" hidden></p>
-    ${final ? `<p class="muted hint">Ao encerrar, você informa quantas questões fez e quantas errou.${subs.length > 1 ? '<br>Ao mudar de matéria, troque aqui também para separar o tempo.' : ''}</p>` : `<div class="live"><div><b id="cur"></b><span class="muted small">questão atual</span></div>
-      <div><b id="count"></b><span class="muted small">questões feitas</span></div>
-      <div><b id="avg"></b><span class="muted small">média por questão</span></div></div>
-    <button class="btn primary done" id="done">Concluí a questão<kbd>Espaço</kbd></button>`}
-    <div class="row"><button class="btn" id="pause"></button>${final ? '' : '<button class="btn" id="undo">Desfazer<kbd>Backspace</kbd></button>'}<button class="btn" id="end">Encerrar sessão</button></div>`;
-  const $ = (s) => el.querySelector(s);
-  let asking = false;
-  const goalLine = sessionLine(t.state.startedAt);
+    ${final ? finalHint(hasMany) : liveControls}
+    <div class="row">
+      <button class="btn" id="pause"></button>
+      ${final ? '' : '<button class="btn" id="undo">Desfazer<kbd>Backspace</kbd></button>'}
+      <button class="btn" id="end">Encerrar sessão</button>
+    </div>`;
+  const $ = (selector) => root.querySelector(selector);
+  const chips = root.querySelectorAll('.chip');
+  const save = () => activeSession.save(timer.state);
+
+  function paintGoal(elapsed) {
+    const goal = goalStatus(elapsed);
+    $('#goal').hidden = !goal;
+    if (!goal) return;
+    $('#goal').textContent = goal.text;
+    $('#goal').classList.toggle('ok', goal.done);
+  }
+
+  function paintLive(now) {
+    $('#cur').textContent = clock(timer.current(now));
+    $('#count').textContent = timer.questions.length;
+    $('#avg').textContent = perQuestion(timer.average());
+    $('#done').disabled = !timer.running;
+    $('#undo').disabled = !timer.questions.length;
+  }
+
+  /** Ao lado de cada matéria: questões feitas ou, no modo final, o tempo de estudo. */
+  function paintChips(now) {
+    const spent = timer.spent(now);
+    for (const el of chips) {
+      const id = el.dataset.subject;
+      el.setAttribute('aria-pressed', id === timer.state.active);
+      const detail = final ? hasMany && clock(spent[id]) : timer.count(id);
+      el.querySelector('[data-n]').textContent = detail || '';
+    }
+  }
 
   function paint() {
     const now = Date.now();
-    $('#clock').textContent = clock(t.elapsed(now));
-    const goal = goalLine(t.elapsed(now));
-    $('#goal').hidden = !goal;
-    if (goal) { $('#goal').textContent = goal.text; $('#goal').classList.toggle('ok', goal.ok); }
-    if (!final) {
-      $('#cur').textContent = clock(t.current(now));
-      $('#count').textContent = t.questions.length;
-      $('#avg').textContent = perQuestion(t.average());
-      $('#done').disabled = !t.running;
-      $('#undo').disabled = !t.questions.length;
-    }
-    const spent = final && subs.length > 1 ? t.spent(now) : null;
-    $('#pause').innerHTML = `${t.running ? 'Pausar' : 'Continuar'}<kbd>P</kbd>`;
-    $('#status').textContent = t.running ? '' : 'Pausado';
-    el.classList.toggle('paused', !t.running);
-    for (const c of el.querySelectorAll('.chip')) {
-      c.setAttribute('aria-pressed', c.dataset.s === t.state.active);
-      c.querySelector('[data-n]').textContent = final ? (spent ? clock(spent[c.dataset.s]) : '') : t.count(c.dataset.s) || '';
-    }
-    document.title = `${clock(t.elapsed(now))} · Compasso`;
+    const elapsed = timer.elapsed(now);
+    $('#clock').textContent = clock(elapsed);
+    $('#pause').innerHTML = `${timer.running ? 'Pausar' : 'Continuar'}<kbd>P</kbd>`;
+    $('#status').textContent = timer.running ? '' : 'Pausado';
+    root.classList.toggle('paused', !timer.running);
+    document.title = `${clock(elapsed)} · Compasso`;
+    paintGoal(elapsed);
+    paintChips(now);
+    if (!final) paintLive(now);
   }
 
-  // Notebook suspenso ou aba congelada: só quem estudava sabe se o tempo vale.
-  async function alive() {
+  /**
+   * Devolve false se a página ficou parada (notebook suspenso ou aba congelada).
+   * Só quem estudava sabe se esse tempo vale, então pergunta.
+   */
+  async function checkAwake() {
     if (asking) return false;
-    const gap = t.tick();
+    const gap = timer.tick();
     if (!gap) return true;
+
     asking = true;
-    const back = Date.now();
-    const off = await confirmBox({
+    const askedAt = Date.now();
+    const shouldDiscount = await confirmBox({
       title: 'Você continuou estudando?',
       text: `A página ficou ${hours(gap)} sem atividade, talvez com o notebook suspenso. Esse tempo deve contar?`,
-      ok: 'Descontar', cancel: 'Contar',
+      ok: 'Descontar',
+      cancel: 'Contar',
     });
-    t.state.seenAt = Date.now();
-    if (off) t.discount(gap + Date.now() - back);
-    asking = false; save(); paint();
+    asking = false;
+    timer.tick();
+    if (shouldDiscount) timer.discount(gap + Date.now() - askedAt);
+    save();
+    paint();
     return false;
   }
 
-  async function act(fn) {
-    if (asking || !(await alive())) return;
-    fn(); save(); paint();
+  async function run(action) {
+    if (!(await checkAwake())) return;
+    action();
+    save();
+    paint();
   }
-  const done = () => act(() => t.complete());
-  const pause = () => act(() => (t.running ? t.pause() : t.resume()));
-  const undo = () => act(() => {
-    t.undo();
-    // Marcas de erro feitas antes de voltar à sessão não podem valer para outra questão.
-    t.state.wrong = t.state.wrong?.filter((i) => i < t.questions.length);
-  });
-  const pick = (id) => act(() => t.switchTo(id));
-  const end = () => act(() => { t.pause(); t.state.finishing = true; go('encerrar'); });
 
-  if (!final) { $('#done').onclick = done; $('#undo').onclick = undo; }
-  $('#pause').onclick = pause; $('#end').onclick = end;
-  for (const c of el.querySelectorAll('.chip')) c.onclick = () => pick(c.dataset.s);
+  const completeQuestion = () => run(() => timer.complete());
+  const togglePause = () => run(() => (timer.running ? timer.pause() : timer.resume()));
+  const switchTo = (id) => run(() => timer.switchTo(id));
+  const undo = () =>
+    run(() => {
+      timer.undo();
+      // Marcas de erro feitas antes de voltar à sessão não podem valer para outra questão.
+      timer.state.wrong = timer.state.wrong?.filter((i) => i < timer.questions.length);
+    });
+  const end = () =>
+    run(() => {
+      timer.state.finishing = true;
+      go('encerrar');
+    });
 
-  const key = (e) => {
+  function shortcutFor({ code, key }) {
+    // No modo final o espaço não faz nada, mas também não pode acionar o botão em foco.
+    if (code === 'Space') return final ? () => {} : completeQuestion;
+    if (key.toLowerCase() === 'p') return togglePause;
+    if (key === 'Backspace' && !final) return undo;
+    const subject = hasMany && subjects[key - 1];
+    return subject ? () => switchTo(subject.id) : null;
+  }
+
+  function onKey(e) {
     if (asking || e.ctrlKey || e.metaKey || e.altKey) return;
-    const fn = e.code === 'Space' ? (final ? () => {} : done) : e.key.toLowerCase() === 'p' ? pause : e.key === 'Backspace' && !final ? undo
-      : subs.length > 1 && subs[e.key - 1] ? () => pick(subs[e.key - 1].id) : null;
-    if (!fn) return;
+    const action = shortcutFor(e);
+    if (!action) return;
     e.preventDefault(); // evita que o espaço também acione o botão em foco
-    if (e.type === 'keydown' && !e.repeat) fn();
-  };
-  document.addEventListener('keydown', key);
-  document.addEventListener('keyup', key);
-  const loop = setInterval(async () => { if (await alive()) paint(); }, 250);
-  const saver = setInterval(save, 2000);
+    if (e.type === 'keydown' && !e.repeat) action();
+  }
+
+  $('#done')?.addEventListener('click', completeQuestion);
+  $('#undo')?.addEventListener('click', undo);
+  $('#pause').addEventListener('click', togglePause);
+  $('#end').addEventListener('click', end);
+  for (const el of chips) el.addEventListener('click', () => switchTo(el.dataset.subject));
+  document.addEventListener('keydown', onKey);
+  document.addEventListener('keyup', onKey);
   window.addEventListener('pagehide', save);
-  save(); paint();
+  const autosave = setInterval(save, AUTOSAVE_MS);
+  const refresh = setInterval(async () => {
+    if (await checkAwake()) paint();
+  }, REFRESH_MS);
+
+  save();
+  paint();
 
   return () => {
-    clearInterval(loop); clearInterval(saver);
-    document.removeEventListener('keydown', key); document.removeEventListener('keyup', key);
+    clearInterval(refresh);
+    clearInterval(autosave);
+    document.removeEventListener('keydown', onKey);
+    document.removeEventListener('keyup', onKey);
     window.removeEventListener('pagehide', save);
-    t.pause(); save();
+    timer.pause();
+    save();
     document.title = 'Compasso';
   };
 }

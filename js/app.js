@@ -1,5 +1,6 @@
-import { init, data, isConfigured } from './store.js';
-import { toast } from './util.js';
+import { init, data } from './store.js';
+import { parseRoute } from './router.js';
+import { toast } from './ui.js';
 import { icon } from './icons.js';
 import login from './views/login.js';
 import home from './views/home.js';
@@ -8,53 +9,92 @@ import finish from './views/finish.js';
 import stats from './views/stats.js';
 import settings from './views/settings.js';
 
-const routes = { '': home, sessao: session, encerrar: finish, corrigir: finish, estatisticas: stats, ajustes: settings };
-const FOCUSED = [session, finish]; // telas sem menu, que não são redesenhadas quando chegam dados
-const LIVE = [home, stats];        // telas que acompanham mudanças vindas de outro aparelho
+// Cada tela recebe o elemento em que se desenha e pode devolver uma função de limpeza.
+const ROUTES = {
+  '': home,
+  sessao: session,
+  encerrar: finish,
+  corrigir: finish,
+  estatisticas: stats,
+  ajustes: settings,
+};
+const WITHOUT_MENU = [login, session, finish];
+const REDRAW_ON_DATA = [home, stats]; // nas outras, redesenhar apagaria o que está sendo feito
+
 const root = document.getElementById('view');
 const nav = document.getElementById('nav');
 const menu = document.getElementById('menu');
-let cleanup, current;
+let current;
+let cleanup;
+
+const isMenuOpen = () => menu.getAttribute('aria-expanded') === 'true';
+const toggleMenu = (open) => menu.setAttribute('aria-expanded', open);
 
 menu.innerHTML = icon('menu', 24) + icon('x', 24);
-const toggleMenu = (open) => menu.setAttribute('aria-expanded', open);
-menu.onclick = () => toggleMenu(menu.getAttribute('aria-expanded') !== 'true');
+menu.addEventListener('click', () => toggleMenu(!isMenuOpen()));
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && menu.getAttribute('aria-expanded') === 'true') { toggleMenu(false); menu.focus(); }
+  if (e.key !== 'Escape' || !isMenuOpen()) return;
+  toggleMenu(false);
+  menu.focus();
 });
 
-export const go = (path) => {
-  if (location.hash === `#/${path}`) render(); else location.hash = `/${path}`;
-};
+function viewFor(name) {
+  if (!data.user) return login;
+  if (!data.ready) return null;
+  return ROUTES[name] ?? home;
+}
 
 function render() {
   cleanup?.();
   cleanup = null;
-  const [name, arg] = location.hash.replace(/^#\/?/, '').split('/');
-  const loading = data.user && !data.ready;
-  current = !data.user ? login : loading ? null : routes[name] ?? home;
+  const [name, arg] = parseRoute();
+  current = viewFor(name);
+
   toggleMenu(false);
-  nav.hidden = !current || current === login || FOCUSED.includes(current);
-  for (const a of nav.querySelectorAll('nav a')) {
-    if (a.hash.replace(/^#\/?/, '') === name) a.setAttribute('aria-current', 'page');
-    else a.removeAttribute('aria-current');
+  nav.hidden = !current || WITHOUT_MENU.includes(current);
+  for (const link of nav.querySelectorAll('nav a')) {
+    if (parseRoute(link.hash)[0] === name) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
   }
-  if (loading) { root.innerHTML = '<p class="loading muted">Carregando seus estudos…</p>'; return; }
-  root.replaceChildren();
+
+  if (!current) {
+    root.innerHTML = '<p class="loading muted">Carregando seus estudos…</p>';
+    return;
+  }
   const el = document.createElement('div');
-  root.append(el);
+  root.replaceChildren(el);
   cleanup = current(el, arg);
 }
 
-window.addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
-init((event, err) => {
+function onUserChange() {
   // Ao sair, volta ao endereço inicial para o próximo login começar no Início.
-  if (event === 'user' && !data.user) history.replaceState(null, '', location.pathname + location.search);
-  if (event === 'error') {
-    toast(err?.code === 'permission-denied' ? 'Sem permissão para acessar os dados.' : 'Não foi possível sincronizar os dados.');
-  } else if (event === 'user' || !current || (LIVE.includes(current) && !document.querySelector('dialog[open]'))) render();
-}).catch((e) => {
-  console.error(e);
-  root.innerHTML = '<div class="empty"><h2>Não foi possível conectar</h2><p class="muted">Verifique a internet e recarregue a página.</p></div>';
+  if (!data.user) history.replaceState(null, '', location.pathname + location.search);
+  render();
+}
+
+function onDataChange() {
+  const canRedraw = REDRAW_ON_DATA.includes(current) && !document.querySelector('dialog[open]');
+  if (!current || canRedraw) render();
+}
+
+function onSyncError(error) {
+  toast(
+    error.code === 'permission-denied'
+      ? 'Sem permissão para acessar os dados.'
+      : 'Não foi possível sincronizar os dados.',
+  );
+}
+
+window.addEventListener('hashchange', () => {
+  render();
+  scrollTo(0, 0);
 });
-if (!isConfigured) console.info('Firebase não configurado. Use ?demo para experimentar.');
+
+init({ onUserChange, onDataChange, onSyncError }).catch((error) => {
+  console.error(error);
+  root.innerHTML = `
+    <div class="empty">
+      <h2>Não foi possível conectar</h2>
+      <p class="muted">Verifique a internet e recarregue a página.</p>
+    </div>`;
+});

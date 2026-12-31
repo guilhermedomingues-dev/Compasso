@@ -1,0 +1,152 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+html {
+  color-scheme: dark;
+  background: var(--bg);
+}
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font: 400 var(--text-md) var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+h1,
+h2,
+h3,
+p,
+dl,
+dd {
+  margin: 0;
+}
+h1 {
+  font: 600 var(--display-xs) var(--font);
+  letter-spacing: var(--display-xs-ls);
+}
+h2,
+h3 {
+  font: 500 var(--text-lg) var(--font);
+  letter-spacing: var(--text-lg-ls);
+}
+b {
+  font-weight: 500;
+}
+a {
+  color: var(--primary-text);
+  text-decoration: none;
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+:focus-visible {
+  outline: 2px solid var(--primary-text);
+  outline-offset: 2px;
+}
+.muted {
+  color: var(--text-muted);
+}
+.small,
+small,
+.card > header p,
+.rules,
+.chart-note,
+details.data {
+  font: 400 var(--text-xs) var(--font);
+  letter-spacing: var(--text-xs-ls);
+}
+.num,
+td,
+dd,
+input[type='number'] {
+  font-variant-numeric: tabular-nums;
+}
+.figure {
+  font: 400 var(--display-md) var(--font);
+  letter-spacing: var(--display-md-ls);
+  font-variant-numeric: tabular-nums;
+}
+.error {
+  color: var(--red-text);
+  min-height: 24px;
+}
+.icon {
+  flex: none;
+  display: block;
+}
+
+/* navegação */
+#nav {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+.nav-in {
+  max-width: var(--width);
+  margin: auto;
+  padding: 0 24px;
+  height: 72px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.brand {
+  color: var(--text);
+  font: 600 var(--display-xs) var(--font);
+  letter-spacing: var(--display-xs-ls);
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.menu-btn {
+  display: none;
+}
+nav {
+  display: flex;
+  gap: 32px;
+}
+nav a {
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: underline transparent;
+  text-underline-offset: 8px;
+  transition: color var(--ease);
+}
+nav a:hover {
+  color: var(--text);
+}
+nav a[aria-current] {
+  color: var(--text);
+  font-weight: 500;
+  text-decoration-color: currentColor;
+}
+
+main {
+  max-width: var(--width);
+  margin: auto;
+  padding: 32px 24px 80px;
+}
+.loading {
+  text-align: center;
+  padding: 25vh 0;
+}
+.head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+  margin-bottom: 24px;
+}
