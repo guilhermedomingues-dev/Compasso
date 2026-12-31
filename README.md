@@ -10,6 +10,7 @@
 ![JavaScript](https://img.shields.io/badge/JavaScript-ES_Modules-F7DF1E?logo=javascript&logoColor=000)
 ![Firebase](https://img.shields.io/badge/Firebase-Auth_%2B_Firestore-DD2C00?logo=firebase&logoColor=fff)
 ![Sem framework](https://img.shields.io/badge/frameworks-nenhum-205CDF)
+[![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-2AD26B)](LICENSE)
 
 <img src="docs/img/inicio.png" alt="Tela inicial com métricas, atividade da semana, meta do dia e acerto por matéria" width="860">
 
@@ -185,8 +186,8 @@ Requer Java 25 ou mais recente. Com o servidor local rodando, abra http://localh
 
 </details>
 
-## Créditos
+## Licença
 
-Fonte [Inter](https://rsms.me/inter/) e ícones [Lucide](https://lucide.dev). Licenças em [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Distribuído sob a [licença MIT](LICENSE). Desenvolvido por [Guilherme Domingues](https://github.com/guilhermedomingues-dev).
 
-Desenvolvido por [Guilherme Domingues](https://github.com/guilhermedomingues-dev).
+A fonte [Inter](https://rsms.me/inter/) e os ícones [Lucide](https://lucide.dev) têm licenças próprias, em [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
