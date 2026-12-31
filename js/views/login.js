@@ -10,6 +10,7 @@ const ERRORS = {
   'auth/weak-password': 'Use uma senha com pelo menos 6 caracteres.',
   'auth/too-many-requests': 'Muitas tentativas. Aguarde alguns minutos.',
   'auth/network-request-failed': 'Sem conexão com a internet.',
+  'auth/unauthorized-domain': 'O login com Google não está liberado neste endereço. Entre com e-mail e senha.',
   'auth/popup-blocked': 'O navegador bloqueou a janela do Google. Libere pop-ups para este site.',
 };
 const SILENT = ['auth/popup-closed-by-user', 'auth/cancelled-popup-request'];

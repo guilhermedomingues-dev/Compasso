@@ -111,10 +111,20 @@ Executa os testes de cronômetro, estatísticas e sequência no Chrome ou Chromi
 <details>
 <summary><b>1. Criar o projeto no Firebase</b></summary>
 
+O repositório já aponta para o projeto do Compasso. Para usar o seu:
+
 1. No [console do Firebase](https://console.firebase.google.com), crie um projeto.
-2. Em **Authentication → Sign-in method**, ative **E-mail/senha** e **Google**.
-3. Em **Firestore Database**, crie o banco em modo de produção. A região não pode ser trocada depois; para o Brasil, use `southamerica-east1`.
-4. Em **Configurações do projeto → Seus apps → Web**, registre o app e copie o `firebaseConfig` para `js/firebase-config.js`.
+2. Em **Configurações do projeto → Seus apps → Web**, registre o app e copie o `firebaseConfig` para `js/firebase-config.js`.
+3. Com o [Firebase CLI](https://firebase.google.com/docs/cli), crie o banco, publique as regras e ative o login por e-mail:
+
+   ```bash
+   firebase login
+   firebase use --add
+   firebase deploy --only firestore,auth
+   ```
+
+   O banco é criado em São Paulo (`southamerica-east1`). Para outra região, mude `location` em `firebase.json` antes: ela não pode ser trocada depois.
+4. Em **Authentication → Sign-in method**, ative **Google**. Em **Settings → Authorized domains**, inclua os endereços em que o site vai rodar.
 
 As chaves do `firebaseConfig` são públicas por natureza. Quem protege os dados é o `firestore.rules`.
 
@@ -123,11 +133,7 @@ As chaves do `firebaseConfig` são públicas por natureza. Quem protege os dados
 <details>
 <summary><b>2. Publicar</b></summary>
 
-Com o [Firebase CLI](https://firebase.google.com/docs/cli) instalado:
-
 ```bash
-firebase login
-firebase use --add
 firebase deploy --only firestore:rules,hosting
 ```
 

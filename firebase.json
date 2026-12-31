@@ -1,5 +1,6 @@
 {
-  "firestore": { "rules": "firestore.rules" },
+  "auth": { "providers": { "emailPassword": true } },
+  "firestore": { "database": "(default)", "location": "southamerica-east1", "rules": "firestore.rules" },
   "hosting": {
     "public": ".",
     "ignore": ["firebase.json", "firestore.rules", "*.md", "docs/**", "tests/**", "**/.*"],
