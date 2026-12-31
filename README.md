@@ -4,7 +4,9 @@
 
 **Gestão de estudos por questões: mede acerto, tempo e constância.**
 
-[![Testes](https://github.com/guilhermedomingues-dev/Compasso/actions/workflows/testes.yml/badge.svg)](https://github.com/guilhermedomingues-dev/Compasso/actions/workflows/testes.yml)
+### [Ver demonstração](https://guilhermedomingues-dev.github.io/Compasso/?demo) · [Abrir o site](https://guilhermedomingues-dev.github.io/Compasso/)
+
+[![Testes](https://github.com/guilhermedomingues-dev/Compasso/actions/workflows/site.yml/badge.svg)](https://github.com/guilhermedomingues-dev/Compasso/actions/workflows/site.yml)
 ![JavaScript](https://img.shields.io/badge/JavaScript-ES_Modules-F7DF1E?logo=javascript&logoColor=000)
 ![Firebase](https://img.shields.io/badge/Firebase-Auth_%2B_Firestore-DD2C00?logo=firebase&logoColor=fff)
 ![Sem framework](https://img.shields.io/badge/frameworks-nenhum-205CDF)
@@ -38,7 +40,9 @@ As capturas usam os dados fictícios do modo de demonstração.
 
 ## Como experimentar
 
-Requer apenas Python 3 e um navegador atual. Não há dependências para instalar nem etapa de build.
+A [demonstração online](https://guilhermedomingues-dev.github.io/Compasso/?demo) traz dados fictícios, não precisa de conta e guarda tudo só no seu navegador.
+
+Para rodar no computador, requer apenas Python 3 e um navegador atual. Não há dependências para instalar nem etapa de build.
 
 ```bash
 git clone https://github.com/guilhermedomingues-dev/Compasso.git
@@ -46,7 +50,7 @@ cd Compasso
 python3 tests/servidor.py
 ```
 
-Abra http://localhost:8000/?demo. A demonstração não precisa de conta e guarda os dados só no seu navegador.
+Abra http://localhost:8000/?demo.
 
 > Abrir o `index.html` direto do disco não funciona, porque o navegador bloqueia módulos em `file://`.
 
@@ -132,6 +136,10 @@ As chaves do `firebaseConfig` são públicas por natureza. Quem protege os dados
 
 <details>
 <summary><b>2. Publicar</b></summary>
+
+Cada push na `main` roda os testes e, se passarem, publica o site no GitHub Pages (`.github/workflows/site.yml`).
+
+Para publicar no Firebase Hosting:
 
 ```bash
 firebase deploy --only firestore:rules,hosting
